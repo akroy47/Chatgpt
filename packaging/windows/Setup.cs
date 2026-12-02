@@ -54,7 +54,7 @@ static class Setup {
             shortcut.Save();
             using (RegistryKey key = Registry.CurrentUser.CreateSubKey(RegistryPath)) {
                 key.SetValue("DisplayName", Name);
-                key.SetValue("DisplayVersion", "0.1.0");
+                key.SetValue("DisplayVersion", "0.2.0");
                 key.SetValue("UninstallString", "\"" + maintenance + "\" /uninstall");
                 key.SetValue("DisplayIcon", Path.Combine(Home, "Bellway.exe"));
             }
@@ -69,3 +69,4 @@ static class Setup {
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     static extern bool MoveFileEx(string existing, string destination, int flags);
 }
+
