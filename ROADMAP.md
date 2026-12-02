@@ -4,7 +4,7 @@
 
 Tavi, an apprentice railway mechanic, boards a train from a town that disappeared thirty years ago. A ticket punched for tomorrow carries a warning in her mother’s handwriting. By dawn, that train will reach the capital. Each district Tavi reconnects brings passengers home and draws the engine closer to disaster.
 
-Aim for a complete, replayable single-player adventure with a 4–6 hour first journey, five districts including the finale, a changing locomotive hub, and a short playable epilogue. These are proposed scope targets. The existing build covers the Flooded Depot prototype, turn-based movement, wrench, coupler, Inspector encounter and a saved route choice. A checkpointed campaign and real-time combat still need to be built.
+Aim for a complete, replayable single-player adventure with a 4–6 hour first journey, five districts including the finale, a changing locomotive hub, and a short playable epilogue. These are proposed scope targets. Version 0.3 covers the Flooded Depot with real-time movement, a directional wrench and charged strike, a quickstep, a magnetic coupler, an autonomous shield drone and a charging Inspector. Keyboard, standard gamepad and touch controls are implemented. The wider campaign and station checkpoints are still planned.
 
 ## What a journey feels like
 
