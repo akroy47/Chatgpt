@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Last Bellway · Flooded Depot</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101e23;color:#e7e4ce;font:16px/1.55 system-ui,sans-serif}main{max-width:880px;margin:32px auto;padding:0 16px}header{display:flex;align-items:end;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:16px}h1{font:normal clamp(40px,7vw,68px)/1 Georgia,serif;letter-spacing:-.05em;margin:0;color:#f9dfad}header small{color:#9abbb4}section{background:#223437;border:1px solid #49605a;border-radius:7px;overflow:hidden}canvas{display:block;width:100%;image-rendering:pixelated;background:#182b31}h2{font:normal 27px Georgia,serif;margin:0}article{padding:16px 20px}p{margin:.5em 0}#log{color:#ffda95;min-height:1.55em}footer{margin-top:12px;display:flex;align-items:center;flex-wrap:wrap;gap:7px}button{background:#30494a;border:1px solid #617b71;color:#fff0d0;font:inherit;border-radius:5px;min-width:42px;min-height:42px;padding:5px 10px;cursor:pointer}button:hover,button:focus-visible{background:#506b60}button:disabled{opacity:.45}small{color:#b7c9bc}#routes button{margin:5px 6px 0 0}
+</style>
+<main><header><h1>The Last Bellway</h1><small id="status"></small></header><section><canvas id="map" width="320" height="176" aria-label="Top-down railway depot. Tavi wears a yellow coat."></canvas><article><h2 id="place"></h2><p id="objective"></p><p id="log" role="status"></p><div id="routes"></div></article></section><footer id="pad" aria-label="Game controls"></footer><p><small>Move with arrow keys or WASD. E operates signals, C fires the coupler, X swings the wrench, and Space waits. Machines move when you do.</small></p></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const ctx=$('map').getContext('2d');
+const layouts=[
+ ['####################','#..................#','#..................#','#..................#','#..................#','#..................#','#..................#','#..................#','#..................#','#..................#','####################'],
+ ['####################','#......~~~.........#','#......~~~.........#','#......~~~.........#','#......~~~.........#','#......~~~.........#','#......~~~.........#','#......~~~.........#','#......~~~.........#','#......~~~.........#','####################'],
+ ['####################','#..................#','#..................#','#..................#','#..................#','#..................#','#..................#','#..................#','#..................#','#..................#','####################']
+];
+const rooms=['Locomotive No. 8','The flooded depot','Inspector’s siding'];
+const exits=[{x:17,y:5},{x:17,y:5},{x:17,y:5}];
+const switchAt={x:13,y:7}, lever={x:5,y:7}, bossHome={x:14,y:5};
+const span={x:6,y:5}, anchor={x:10,y:5}, car={x:5,y:3};
+let g,notice='',pulse=0;
+const distance=(a,b)=>Math.abs(a.x-b.x)+Math.abs(a.y-b.y);
+function enter(room){
+ g={room,x:room===0?12:2,y:5,hp:5,turn:0,bridge:false,switched:false,car:false,shield:true,foe:{x:13,y:5,hp:2},boss:3,phase:0,open:false,route:'',dead:false};
+ notice=['A ticket punched for tomorrow. On its back, in Mother’s hand: “Keep this train out of the capital.”',
+ 'At the brass rail beside the water, fire the coupler toward the far-side post.',
+ 'The inspector stamps twice before charging down the middle track.'][room];
+ paint();
+}
+function tile(x,y){return layouts[g.room][y]?.[x]||'#'}
+function action(k){
+ if(g.dead || g.route) return;
+ const move={left:[-1,0],right:[1,0],up:[0,-1],down:[0,1]}[k];
+ notice='';
+ if(move){
+  const x=g.x+move[0],y=g.y+move[1],t=tile(x,y);
+  if(t==='#'||t==='~'||(g.room===1&&!g.car&&x===car.x&&y===car.y)){notice='The way is blocked.';paint();return}
+  if(g.room===1 && g.foe.hp>0 && x===g.foe.x && y===g.foe.y){notice='Use the coupler and wrench against this machine.';paint();return}
+  g.x=x;g.y=y;
+ }else if(k==='use'){
+  if(distance(g,exits[g.room])<=1){
+   if(g.room===0){enter(1);return}
+   if(g.room===1 && g.switched && g.foe.hp<=0){enter(2);return}
+   if(g.room===2 && g.boss<=0){g.route='choose';notice='The points are live. Where will Tavi take the train?';paint();return}
+   notice='The red signal still holds this gate.';
+  }else if(g.room===1 && distance(g,lever)<=1){g.bridge=true;notice='The siding signal lights up across the water.'}
+  else if(g.room===1 && distance(g,switchAt)<=1){g.switched=true;notice='The platform signal turns green.'}
+  else if(g.room===2 && distance(g,switchAt)<=1){g.switched=true;notice='Points set for the maintenance siding.'}
+  else notice='Stand beside a signal lever or the lit platform exit.';
+ }else if(k==='couple'){
+  if(g.room===1 && distance(g,car)<=2 && !g.car){g.car=true;notice='The freight cart rolls aside. A repair kit restores your coat.';g.hp=5}
+  else if(g.room===1 && g.bridge && (distance(g,span)===0 || (distance(g,anchor)===0 && !(g.shield && distance(g,g.foe)<=4)))){
+   const target=g.x===span.x?anchor:span;g.x=target.x;g.y=target.y;notice='The cable snaps taut and swings you across the flooded track.';
+  }else if(g.room===1 && g.foe.hp>0 && distance(g,g.foe)<=4 && g.x>=10 && g.shield){g.shield=false;notice='The inspector drone’s shield comes loose!'}
+  else if(g.room===2 && g.phase>=3 && distance(g,bossPos())<=4 && g.boss>0){g.open=true;notice='The coupler pulls the boiler hatch open. Strike with the wrench.'}
+  else notice=g.room===1 && distance(g,span)===0 ? 'Power the brass lever southwest of the crossing first.' : 'No magnetic target in reach.';
+ }else if(k==='strike'){
+  if(g.room===1 && g.foe.hp>0 && distance(g,g.foe)<=1 && !g.shield){g.foe.hp--;notice=g.foe.hp?'A bolt breaks loose.':'The drone falls silent.'}
+  else if(g.room===2 && g.open && distance(g,bossPos())<=1 && g.boss>0){g.boss--;g.open=false;g.phase=-1;notice=g.boss?'One boiler seal breaks!':'The inspector folds its six legs. The east signal turns green.'}
+  else notice='The wrench clangs against cold iron.';
+ }else if(k!=='wait') return;
+ g.turn++;
+ if(g.room===1 && g.foe.hp>0 && g.turn%3===0 && g.x>=10){
+  const d=distance(g,g.foe);
+  if(d<=1){g.hp--;notice+=' The drone clips your coat.'}
+  else if(d<=6){
+   if(g.foe.x!==g.x)g.foe.x+=Math.sign(g.x-g.foe.x);
+   else g.foe.y+=Math.sign(g.y-g.foe.y);
+  }
+ }
+ if(g.room===2 && g.boss>0){
+  g.phase=(g.phase+1)%12;
+  if(g.phase===3){
+   if(!g.switched && g.y===5 && g.x<=14){g.hp-=2;notice='The inspector charges down the middle track!'}
+   else if(g.switched){notice='The inspector skids onto the siding. Pull its hatch with C!'}
+  }
+  if(g.phase===4 && !g.switched)g.phase=0;
+  if(g.phase===0)g.open=false;
+ }
+ if(g.hp<=0){g.dead=true;notice='Your coat gives out. Retry this room from its entrance.'}
+ paint();
+}
+function bossPos(){return g.switched&&g.phase>=3 ? {x:12,y:7}:bossHome}
+function goal(){
+ if(g.dead)return 'Retry the room to continue the journey.';
+ if(g.route==='choose')return 'Choose the next destination at the signal board.';
+ if(g.route)return 'Journey recorded. Next stop: '+g.route+'.';
+ if(g.room===0)return 'Reach the east carriage door and press E to step onto the platform.';
+ if(g.room===1){
+  if(!g.bridge)return 'Throw the west lever at the brass lamp with E.';
+  if(g.x<10)return 'Stand on the striped crossing pad and press C to swing over.';
+  if(g.foe.hp>0)return g.shield?'Within four tiles of the drone, use C to strip its shield.':'Stand beside the drone and strike twice with X.';
+  return g.switched?'Use the east gate to enter the siding.':'Operate the southeast signal lever with E.';
+ }
+ if(g.boss<=0)return 'Use the east signal board to choose a destination.';
+ if(!g.switched)return 'Leave the middle rail. Throw the southeast switch to divert the next charge.';
+ return g.open?'Stand beside the stalled inspector and strike with X.':g.phase>=3?'Stand within four tiles of the stalled inspector and pull its hatch with C.':'Stay near the siding. The inspector is winding up.';
+}
+function rect(x,y,w,h,c){ctx.fillStyle=c;ctx.fillRect(x,y,w,h)}
+function sprite(x,y,rows,palette){
+ rows.forEach((row,j)=>Array.from(row).forEach((v,i)=>{if(palette[v])rect(x+i,y+j,1,1,palette[v])}));
+}
+const tavi=['...hhhh....','..hhhhh....','.hhhggghh..','...fffb....','...ffff....','..crrrc....','.ccyyyc....','.fccyycf...','..cyyyc....','...bbbc....','...b..b....','..ss..ss...'];
+function machine(pos,boss){
+ const x=pos.x*16,y=pos.y*16;
+ for(let i=0;i<3;i++){rect(x-2,y+i*4+2,4,2,'#d99562');rect(x+13,y+i*4+2,5,2,'#d99562')}
+ rect(x+1,y+1,13,12,'#25373b');rect(x+2,y+2,11,8,boss?'#ae664e':'#81958a');rect(x+4,y,7,3,'#d4aa70');
+ rect(x+4,y+4,7,2,'#3c3636');rect(x+6,y+4,3,2,'#ffcc66');
+ if(boss && g.open)rect(x+5,y+8,5,4,'#ffe09a');
+ if(!boss&&g.shield)rect(x,y+3,3,9,'#a7ccd0');
+}
+function draw(){
+ ctx.clearRect(0,0,320,176);
+ for(let y=0;y<11;y++)for(let x=0;x<20;x++){
+  const xx=x*16,yy=y*16,t=tile(x,y),grain=(x*19+y*11)%9;
+  if(t==='~'){rect(xx,yy,16,16,'#22515d');rect(xx+(grain+pulse)%10,yy+5,5,1,'#49808a');rect(xx+4,yy+13,6,1,'#346571');continue}
+  rect(xx,yy,16,16,t==='#'?'#253b40':g.room===0?'#786347':g.room===2?'#58524b':'#57635a');
+  if(t==='#'){rect(xx,yy+3,15,3,'#385057');rect(xx+1,yy+10,13,2,'#1d3236');continue}
+  rect(xx+grain,yy+9,3,1,'#494f45');rect(xx,yy+15,16,1,'#444b44');
+  if(y===5 || (g.room===2&&y===7&&x>=10)){rect(xx+3,yy+1,4,14,'#403c32');rect(xx,yy+3,16,2,'#aaa38a');rect(xx,yy+11,16,2,'#aaa38a')}
+ }
+ if(g.room===0){
+  for(let x=2;x<16;x+=3){rect(x*16,29,22,22,'#314449');rect(x*16+2,31,18,16,'#789999');rect(x*16+6,32,2,14,'#a5b5a1');rect(x*16,111,24,9,'#5e3c32');rect(x*16+2,120,21,5,'#80624c')}
+ }else{
+  const signal=(p,lit)=>{const x=p.x*16+8,y=p.y*16;rect(x-3,y+10,7,5,'#363e39');rect(x-1,y+2,3,10,'#c49a65');rect(x-3,y,7,5,lit?'#9be4ac':'#f5bd64')};
+  signal(switchAt,g.switched);
+  if(g.room===1){
+   signal(lever,g.bridge);
+   [span,anchor].forEach(p=>{rect(p.x*16+1,p.y*16+12,14,3,'#e6bb69');rect(p.x*16+6,p.y*16+3,4,6,'#d7c58e')});
+   const cx=(g.car?3:car.x)*16,cy=car.y*16;rect(cx,cy+4,16,10,'#794e39');rect(cx+2,cy+5,12,2,'#bd9063');
+   if(g.foe.hp>0)machine(g.foe,false);
+  }else if(g.boss>0){
+   if(g.phase===1||g.phase===2)for(let x=2;x<14;x++)rect(x*16+4,87,6,2,'#f2a061');
+   machine(bossPos(),true);
+  }
+ }
+ const gate=exits[g.room];rect(gate.x*16,gate.y*16,15,16,'#293c39');rect(gate.x*16+3,gate.y*16+1,9,3,g.room===0||(g.room===1?g.switched&&g.foe.hp<=0:g.boss<=0)?'#a9db90':'#ed916d');
+ sprite(g.x*16+3,g.y*16+2,tavi,{h:'#3c4136',g:'#d7b378',f:'#ebbc85',b:'#423f3a',c:'#b48d43',r:'#c66c4b',y:'#f4cd73',s:'#242b2c'});
+}
+function button(label,fn,parent){const b=document.createElement('button');b.textContent=label;b.onclick=fn;parent.append(b);return b}
+function choose(name){g.route=name;try{localStorage.setItem('bellway-next-stop',name)}catch{}notice=name==='Cinder Quay'?'The points swing toward the coal docks. A lantern answers from the fog.':'The engine climbs toward the relay tower. Mother’s call sign crackles over the radio.';paint()}
+function paint(){
+ $('place').textContent=rooms[g.room];$('objective').textContent=goal();$('log').textContent=notice;
+ $('status').textContent='Coat '+Math.max(0,g.hp)+'/5'+(g.room===2?' · Boiler seals '+g.boss+'/3':'');
+ const panel=$('routes');panel.replaceChildren();
+ if(g.dead)button('Retry room',()=>enter(g.room),panel);
+ if(g.route==='choose'){for(const name of ['Cinder Quay','North Relay'])button(name,()=>choose(name),panel)}
+ else if(g.route)button('Ride again',()=>enter(0),panel);
+ draw();
+}
+const bindings={ArrowRight:'right',ArrowLeft:'left',ArrowUp:'up',ArrowDown:'down',w:'up',a:'left',s:'down',d:'right',e:'use',c:'couple',x:'strike',' ':'wait'};
+document.addEventListener('keydown',event=>{if(event.target.tagName==='BUTTON'&&event.key===' ')return;const key=bindings[event.key]||bindings[event.key.toLowerCase()];if(key){event.preventDefault();action(key)}});
+for(const [name,key] of [['←','left'],['↑','up'],['↓','down'],['→','right'],['E · Use','use'],['C · Couple','couple'],['X · Strike','strike'],['Wait','wait']])button(name,()=>action(key),$('pad'));
+enter(0);
+try{const saved=localStorage.getItem('bellway-next-stop');if(['North Relay','Cinder Quay'].includes(saved)){notice+=' Previous route: '+saved+'.';paint()}}catch{}
+setInterval(()=>{pulse=(pulse+1)%10;draw()},320);
+</script></html>
